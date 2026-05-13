@@ -5,3 +5,6 @@ node index.js
 npm run dev
 
 
+bytedance/sdxl-lightning-4step:6f7a773af6fc3e8de9d5a3c00be77c17308914bf6772726aff83496ba1e3bbe
+
+prunaai/sdxl-lightning:123d4264aec4d1c81d8bf142e0d90d6fd4c346f1a869406019f6d1653882d7c3
