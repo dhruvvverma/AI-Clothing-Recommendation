@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Download, RefreshCw } from 'lucide-react'
@@ -17,16 +17,34 @@ export function ResultPage() {
 
   const skinTone = recommend?.skinTone || null
 
-const colors = skinTone
-  ? getRecommendedColors(skinTone)
-  : []
+  const colors = skinTone
+    ? getRecommendedColors(skinTone)
+    : []
 
   const [activeColorLabel, setActiveColorLabel] = useState<string | null>(null)
   const [imgError, setImgError] = useState<string | null>(null) 
   const [loading, setLoading] = useState(false)
+  
+  // ✨ NEW: Loading timer state
+  const [timeLeft, setTimeLeft] = useState(9)
+  
   const [imageUrl, setImageUrl] = useState<string | null>(
     recommend?.outfitImageUrl || null
   )
+
+  const generateLock = useRef<string>("")
+
+  // ✨ NEW: Countdown Timer Effect
+  useEffect(() => {
+    if (!loading) return;
+    if (timeLeft <= 0) return;
+
+    const timerId = setInterval(() => {
+      setTimeLeft((prev) => prev - 1);
+    }, 1000);
+
+    return () => clearInterval(timerId);
+  }, [loading, timeLeft]);
 
   useEffect(() => {
     if (
@@ -37,9 +55,17 @@ const colors = skinTone
     ) {
       return
     }
-  
-    let isMounted = true
+
+    const currentSignature = `${recommend.skinTone.category}-${recommend.bodyType}-${recommend.season}-${recommend.occasion}-${recommend.imageVariation || 0}`
+
+    if (generateLock.current === currentSignature) {
+      return 
+    }
+    generateLock.current = currentSignature
+
     setLoading(true)
+    setImgError(null)
+    setTimeLeft(9) // Reset timer to 9 whenever a new generation starts
   
     const bodyType = recommend.bodyType
     const skinTone = recommend.skinTone
@@ -50,66 +76,61 @@ const colors = skinTone
       ? `${skinTone.category} skin tone with ${skinTone.undertone} undertone`
       : `${skinTone.category} skin tone`
   
-    const colors =
-      skinTone ? getRecommendedColors(skinTone) : []
-  
     const colorText =
       colors.length > 0
         ? colors.map((c) => c.label).join(", ")
         : "neutral tones"
   
     const variationSuffix =
-      recommend.imageVariation > 0
+      (recommend.imageVariation || 0) > 0
         ? ", slightly different outfit"
         : ""
   
     const generateImage = async () => {
       try {
-        const prompt = `
-  Ultra realistic full-body fashion photo.
+        if (!recommend.photoFile) {
+            setImgError("Original photo missing. Please restart.");
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append("image", recommend.photoFile);
+        formData.append("gender", recommend.gender || "male");
+        formData.append("height", (recommend.heightCm || 170).toString());
+        formData.append("weight", (recommend.weight || 65).toString());
+        formData.append("bodyType", bodyType);
+        formData.append("skinToneLabel", skinToneLabel);
+        formData.append("colorText", colorText);
+        formData.append("season", season);
+        formData.append("occasion", occasion);
+        formData.append("variationSuffix", variationSuffix);
   
-  A ${recommend.gender} model wearing a stylish ${occasion} outfit for ${season}.
+        console.log("Sending FormData payload to Python backend...");
   
-  Body type: ${bodyType}, well-fitted clothing.
+        const generated = await generateOutfitImage(formData);
   
-  Skin tone: ${skinToneLabel}.
-  
-  Color palette: ${colorText}.
-  Use ONLY these colors.
-  
-  Clean background, high fashion, sharp details, 4k.
-  ${variationSuffix}
-  `
-  
-        console.log("PROMPT:", prompt)
-  
-        const generated = await generateOutfitImage(prompt)
-  
-        console.log("IMAGE GENERATED:", generated)
-  
-        if (isMounted && generated) {
-          setImageUrl(generated)
-          setRecommend({ outfitImageUrl: generated })
-        } else if (isMounted) {
-          setImgError("Could not generate image")
+        if (generated) {
+          setImageUrl(generated);
+          setRecommend({ outfitImageUrl: generated });
+        } else {
+          setImgError("CORS or Backend Error - Check Terminal.");
         }
       } catch (err) {
-        if (isMounted) {
-          setImgError("Error generating image")
-        }
+        setImgError("Network error connecting to AI.");
       } finally {
-        if (isMounted) {
-          setLoading(false)
-        }
+        setLoading(false);
       }
     }
   
     generateImage()
-  
-    return () => {
-      isMounted = false
-    }
-  }, [recommend])
+    
+  }, [
+    recommend?.skinTone, 
+    recommend?.bodyType, 
+    recommend?.season, 
+    recommend?.occasion, 
+    recommend?.imageVariation
+  ])
 
   const hCm = parseHeightCm(
     recommend.heightUnit,
@@ -223,11 +244,11 @@ const colors = skinTone
 
         <div className="relative mx-auto flex max-w-md justify-center">
           {loading || !imageUrl ? (
-            <div className="flex aspect-[3/4] w-full max-w-sm flex-col items-center justify-center rounded-2xl border border-white/10 bg-white/[0.03] px-4">
+            <div className="flex aspect-[3/4] w-full max-w-sm flex-col items-center justify-center rounded-2xl border border-white/10 bg-white/[0.03] px-8 py-10">
               {!imgError ? (
-                <>
+                <div className="flex w-full flex-col items-center">
                   <motion.div
-                    className="h-11 w-11 rounded-full border-2 border-[#5b8def]/30 border-t-[#5b8def]"
+                    className="mb-8 h-12 w-12 rounded-full border-2 border-[#5b8def]/30 border-t-[#5b8def]"
                     animate={{ rotate: 360 }}
                     transition={{
                       repeat: Infinity,
@@ -235,8 +256,29 @@ const colors = skinTone
                       ease: 'linear',
                     }}
                   />
-                  <p className="mt-4 text-sm text-[#8e8e93]">Composing look…</p>
-                </>
+                  
+                  {/* ✨ NEW: The Countdown Timer */}
+                  <div className="mb-3 font-mono text-4xl font-bold tracking-tight text-[#f5f5f7]">
+                    00:0{timeLeft}
+                  </div>
+
+                  {/* ✨ NEW: The Animated Loading Bar */}
+                  <div className="mb-6 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                    <motion.div
+                      className="h-full bg-[#5b8def]"
+                      initial={{ width: "0%" }}
+                      animate={{ width: "100%" }}
+                      transition={{ duration: 9, ease: "linear" }}
+                    />
+                  </div>
+                  
+                  {/* ✨ NEW: Dynamic Text Message */}
+                  <p className="text-center text-sm font-medium text-[#8e8e93]">
+                    {timeLeft > 0 
+                      ? "Synthesizing your drip..." 
+                      : "Taking longer than expected! Hang tight..."}
+                  </p>
+                </div>
               ) : (
                 <p className="text-center text-sm text-red-400/90">{imgError}</p>
               )}

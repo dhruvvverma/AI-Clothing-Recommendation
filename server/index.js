@@ -3,7 +3,13 @@ import cors from "cors"
 import Replicate from "replicate"
 import dotenv from "dotenv"
 
-dotenv.config()
+import path from 'path'
+import { fileURLToPath } from 'url'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+
+dotenv.config({ path: path.join(__dirname, '../.env') })
 
 const app = express()
 app.use(cors())
@@ -30,8 +36,9 @@ app.post("/generate-image", async (req, res) => {
 
     console.log("PROMPT:", prompt)
 
+    // ✨ FIXED: Replaced deprecated model version hash with the current one!
     const output = await replicate.run(
-      "bytedance/sdxl-lightning-4step:6f7a773af6fc3e8de9d5a3c00be77c17308914bf6772726aff83496ba1e3bbe",
+      "bytedance/sdxl-lightning-4step:5f24084160c9089501c1b3545d9be3c27883ae2239b6f412990e82d4a6210f8f",
       {
         input: {
           prompt,
@@ -46,21 +53,24 @@ app.post("/generate-image", async (req, res) => {
 
     console.log("RAW OUTPUT:", output)
 
-    // ✅ SAFE OUTPUT PARSING
+    // ✅ REFINED OUTPUT PARSING
+    // The current Replicate JS client for sdxl-lightning returns an array of strings (URLs).
+    // Array.isArray(output) is the standard and correct check.
     let imageUrl = null
 
-    if (Array.isArray(output)) {
-      imageUrl = output[0]
+    if (Array.isArray(output) && output.length > 0) {
+      imageUrl = output[0] // Valid image URL string
     } else if (typeof output === "string") {
-      imageUrl = output
+      imageUrl = output // Sometimes it can be just a single string URL
     } else if (output?.[0]?.url) {
-      imageUrl = output[0].url
+      imageUrl = output[0].url // Legacy handling, good to keep as safety
     }
 
     if (!imageUrl) {
-      throw new Error("No image returned from model")
+      throw new Error("No image returned from model; raw output was empty or unexpected.")
     }
 
+    // Backend returns { imageUrl } which is exactly what the frontend is expecting.
     res.json({ imageUrl })
 
   } catch (error) {
@@ -76,7 +86,6 @@ app.post("/generate-image", async (req, res) => {
 // ✅ START SERVER
 app.listen(5000, () => {
   console.log("Server running on http://localhost:5000")
-  console.log("TOKEN:", process.env.REPLICATE_API_TOKEN)
 })
 
 app.get("/favicon.ico", (req, res) => res.status(204))
